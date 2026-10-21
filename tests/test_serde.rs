@@ -1,7 +1,7 @@
 #[cfg(feature = "serde")]
-use lightningcss::properties::{Property, PropertyId};
+use rspack_lightningcss::properties::{Property, PropertyId};
 #[cfg(feature = "serde")]
-use lightningcss::stylesheet::{ParserOptions, StyleSheet};
+use rspack_lightningcss::stylesheet::{ParserOptions, StyleSheet};
 
 #[cfg(feature = "serde")]
 #[test]

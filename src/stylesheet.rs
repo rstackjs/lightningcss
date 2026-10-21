@@ -43,7 +43,7 @@ pub(crate) fn strip_bom(code: &str) -> &str {
 /// # Example
 ///
 /// ```
-/// use lightningcss::stylesheet::{
+/// use rspack_lightningcss::stylesheet::{
 ///   StyleSheet, ParserOptions, MinifyOptions, PrinterOptions
 /// };
 ///
@@ -359,7 +359,7 @@ where
 /// # Example
 ///
 /// ```
-/// use lightningcss::stylesheet::{
+/// use rspack_lightningcss::stylesheet::{
 ///   StyleAttribute, ParserOptions, MinifyOptions, PrinterOptions
 /// };
 ///
