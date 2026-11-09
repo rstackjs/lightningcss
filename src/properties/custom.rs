@@ -3,6 +3,7 @@
 use crate::error::{ParserError, PrinterError, PrinterErrorKind};
 use crate::macros::enum_property;
 use crate::prefixes::Feature;
+#[cfg(feature = "substitute_variables")]
 use crate::printer::Printer;
 use crate::properties::PropertyId;
 use crate::rules::supports::SupportsCondition;
@@ -27,7 +28,6 @@ use crate::visitor::Visit;
 use cssparser::color::parse_hash_color;
 use cssparser::*;
 use std::cell::Cell;
-use std::fmt::Write;
 
 use super::AnimationName;
 #[cfg(feature = "serde")]
@@ -102,10 +102,7 @@ impl<'i> AsRef<str> for CustomPropertyName<'i> {
 }
 
 impl<'i> ToCss for CustomPropertyName<'i> {
-  fn to_css<W>(&self, dest: &mut Printer<W>) -> Result<(), PrinterError>
-  where
-    W: std::fmt::Write,
-  {
+  fn to_css<PrinterT: crate::printer::PrinterTrait>(&self, dest: &mut PrinterT) -> Result<(), PrinterError> {
     match self {
       CustomPropertyName::Custom(c) => c.to_css(dest),
       CustomPropertyName::Unknown(u) => u.to_css(dest),
@@ -487,10 +484,11 @@ fn try_parse_color_token<'i, 't>(
 }
 
 impl<'i> TokenList<'i> {
-  pub(crate) fn to_css<W>(&self, dest: &mut Printer<W>, is_custom_property: bool) -> Result<(), PrinterError>
-  where
-    W: std::fmt::Write,
-  {
+  pub(crate) fn to_css<PrinterT: crate::printer::PrinterTrait>(
+    &self,
+    dest: &mut PrinterT,
+    is_custom_property: bool,
+  ) -> Result<(), PrinterError> {
     for token_or_value in self.0.iter() {
       match token_or_value {
         TokenOrValue::Color(color) => {
@@ -500,7 +498,7 @@ impl<'i> TokenList<'i> {
           color.to_css(dest, is_custom_property)?;
         }
         TokenOrValue::Url(url) => {
-          if dest.dependencies.is_some() && is_custom_property && !url.is_absolute() {
+          if dest.has_dependencies() && is_custom_property && !url.is_absolute() {
             return Err(dest.error(
               PrinterErrorKind::AmbiguousUrlInCustomProperty {
                 url: url.url.as_ref().to_owned(),
@@ -556,10 +554,10 @@ impl<'i> TokenList<'i> {
     Ok(())
   }
 
-  pub(crate) fn to_css_raw<W>(&self, dest: &mut Printer<W>) -> Result<(), PrinterError>
-  where
-    W: std::fmt::Write,
-  {
+  pub(crate) fn to_css_raw<PrinterT: crate::printer::PrinterTrait>(
+    &self,
+    dest: &mut PrinterT,
+  ) -> Result<(), PrinterError> {
     for token_or_value in &self.0 {
       match token_or_value {
         TokenOrValue::Token(token) => {
@@ -842,10 +840,7 @@ impl<'a> From<&cssparser::Token<'a>> for Token<'a> {
 
 impl<'a> ToCss for Token<'a> {
   #[inline]
-  fn to_css<W>(&self, dest: &mut Printer<W>) -> Result<(), PrinterError>
-  where
-    W: std::fmt::Write,
-  {
+  fn to_css<PrinterT: crate::printer::PrinterTrait>(&self, dest: &mut PrinterT) -> Result<(), PrinterError> {
     use cssparser::ToCss;
     match self {
       Token::Ident(x) => cssparser::Token::Ident(x.as_ref().into()).to_css(dest)?,
@@ -891,14 +886,14 @@ impl<'a> ToCss for Token<'a> {
       }
       .to_css(dest)?,
       Token::WhiteSpace(w) => {
-        if dest.minify {
+        if dest.options().minify {
           dest.write_char(' ')?;
         } else {
           dest.write_str(&w)?;
         }
       }
       Token::Comment(c) => {
-        if !dest.minify {
+        if !dest.options().minify {
           cssparser::Token::Comment(c).to_css(dest)?;
         }
       }
@@ -1210,10 +1205,11 @@ impl<'i> Variable<'i> {
     Ok(Variable { name, fallback })
   }
 
-  fn to_css<W>(&self, dest: &mut Printer<W>, is_custom_property: bool) -> Result<(), PrinterError>
-  where
-    W: std::fmt::Write,
-  {
+  fn to_css<PrinterT: crate::printer::PrinterTrait>(
+    &self,
+    dest: &mut PrinterT,
+    is_custom_property: bool,
+  ) -> Result<(), PrinterError> {
     dest.write_str("var(")?;
     self.name.to_css(dest)?;
     if let Some(fallback) = &self.fallback {
@@ -1336,10 +1332,7 @@ impl<'i> Parse<'i> for EnvironmentVariableName<'i> {
 }
 
 impl<'i> ToCss for EnvironmentVariableName<'i> {
-  fn to_css<W>(&self, dest: &mut Printer<W>) -> Result<(), PrinterError>
-  where
-    W: std::fmt::Write,
-  {
+  fn to_css<PrinterT: crate::printer::PrinterTrait>(&self, dest: &mut PrinterT) -> Result<(), PrinterError> {
     match self {
       EnvironmentVariableName::UA(ua) => ua.to_css(dest),
       EnvironmentVariableName::Custom(custom) => custom.to_css(dest),
@@ -1382,10 +1375,11 @@ impl<'i> EnvironmentVariable<'i> {
     })
   }
 
-  pub(crate) fn to_css<W>(&self, dest: &mut Printer<W>, is_custom_property: bool) -> Result<(), PrinterError>
-  where
-    W: std::fmt::Write,
-  {
+  pub(crate) fn to_css<PrinterT: crate::printer::PrinterTrait>(
+    &self,
+    dest: &mut PrinterT,
+    is_custom_property: bool,
+  ) -> Result<(), PrinterError> {
     dest.write_str("env(")?;
     self.name.to_css(dest)?;
 
@@ -1430,10 +1424,11 @@ pub struct Function<'i> {
 }
 
 impl<'i> Function<'i> {
-  fn to_css<W>(&self, dest: &mut Printer<W>, is_custom_property: bool) -> Result<(), PrinterError>
-  where
-    W: std::fmt::Write,
-  {
+  fn to_css<PrinterT: crate::printer::PrinterTrait>(
+    &self,
+    dest: &mut PrinterT,
+    is_custom_property: bool,
+  ) -> Result<(), PrinterError> {
     self.name.to_css(dest)?;
     dest.write_char('(')?;
     self.arguments.to_css(dest, is_custom_property)?;
@@ -1587,13 +1582,14 @@ impl<'i> UnresolvedColor<'i> {
     }
   }
 
-  fn to_css<W>(&self, dest: &mut Printer<W>, is_custom_property: bool) -> Result<(), PrinterError>
-  where
-    W: std::fmt::Write,
-  {
+  fn to_css<PrinterT: crate::printer::PrinterTrait>(
+    &self,
+    dest: &mut PrinterT,
+    is_custom_property: bool,
+  ) -> Result<(), PrinterError> {
     match self {
       UnresolvedColor::RGB { r, g, b, alpha } => {
-        if should_compile!(dest.targets.current, SpaceSeparatedColorNotation) {
+        if should_compile!(dest.targets().current, SpaceSeparatedColorNotation) {
           dest.write_str("rgba(")?;
           r.to_css(dest)?;
           dest.delim(',', false)?;
@@ -1618,7 +1614,7 @@ impl<'i> UnresolvedColor<'i> {
         Ok(())
       }
       UnresolvedColor::HSL { h, s, l, alpha } => {
-        if should_compile!(dest.targets.current, SpaceSeparatedColorNotation) {
+        if should_compile!(dest.targets().current, SpaceSeparatedColorNotation) {
           dest.write_str("hsla(")?;
           h.to_css(dest)?;
           dest.delim(',', false)?;
@@ -1643,7 +1639,7 @@ impl<'i> UnresolvedColor<'i> {
         Ok(())
       }
       UnresolvedColor::LightDark { light, dark } => {
-        if should_compile!(dest.targets.current, LightDark) {
+        if should_compile!(dest.targets().current, LightDark) {
           dest.write_str("var(--lightningcss-light")?;
           dest.delim(',', false)?;
           light.to_css(dest, is_custom_property)?;
