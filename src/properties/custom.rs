@@ -27,6 +27,7 @@ use crate::visitor::Visit;
 use cssparser::color::parse_hash_color;
 use cssparser::*;
 use std::cell::Cell;
+use std::fmt::Write;
 
 use super::AnimationName;
 #[cfg(feature = "serde")]
@@ -1222,7 +1223,8 @@ impl<'i> Variable<'i> {
       }
       fallback.to_css(dest, is_custom_property)?;
     }
-    dest.write_char(')')
+    dest.write_char(')')?;
+    Ok(())
   }
 
   fn get_fallback(&self, kind: ColorFallbackKind) -> Self {
@@ -1399,7 +1401,8 @@ impl<'i> EnvironmentVariable<'i> {
       }
       fallback.to_css(dest, is_custom_property)?;
     }
-    dest.write_char(')')
+    dest.write_char(')')?;
+    Ok(())
   }
 
   fn get_fallback(&self, kind: ColorFallbackKind) -> Self {
@@ -1434,7 +1437,8 @@ impl<'i> Function<'i> {
     self.name.to_css(dest)?;
     dest.write_char('(')?;
     self.arguments.to_css(dest, is_custom_property)?;
-    dest.write_char(')')
+    dest.write_char(')')?;
+    Ok(())
   }
 
   fn get_fallback(&self, kind: ColorFallbackKind) -> Self {
@@ -1610,7 +1614,8 @@ impl<'i> UnresolvedColor<'i> {
         b.to_css(dest)?;
         dest.delim('/', true)?;
         alpha.to_css(dest, is_custom_property)?;
-        dest.write_char(')')
+        dest.write_char(')')?;
+        Ok(())
       }
       UnresolvedColor::HSL { h, s, l, alpha } => {
         if should_compile!(dest.targets.current, SpaceSeparatedColorNotation) {
@@ -1634,7 +1639,8 @@ impl<'i> UnresolvedColor<'i> {
         Percentage(*l / 100.0).to_css(dest)?;
         dest.delim('/', true)?;
         alpha.to_css(dest, is_custom_property)?;
-        dest.write_char(')')
+        dest.write_char(')')?;
+        Ok(())
       }
       UnresolvedColor::LightDark { light, dark } => {
         if should_compile!(dest.targets.current, LightDark) {
@@ -1646,14 +1652,16 @@ impl<'i> UnresolvedColor<'i> {
           dest.write_str("var(--lightningcss-dark")?;
           dest.delim(',', false)?;
           dark.to_css(dest, is_custom_property)?;
-          return dest.write_char(')');
+          dest.write_char(')')?;
+          return Ok(());
         }
 
         dest.write_str("light-dark(")?;
         light.to_css(dest, is_custom_property)?;
         dest.delim(',', false)?;
         dark.to_css(dest, is_custom_property)?;
-        dest.write_char(')')
+        dest.write_char(')')?;
+        Ok(())
       }
     }
   }
