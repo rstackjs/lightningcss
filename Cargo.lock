@@ -1502,7 +1502,7 @@ dependencies = [
 
 [[package]]
 name = "rspack-lightningcss"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "ahash 0.8.12",
  "assert_cmd",
@@ -1540,7 +1540,7 @@ dependencies = [
 
 [[package]]
 name = "rspack-lightningcss-c-bindings"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "browserslist-rs",
  "cbindgen",
@@ -1550,7 +1550,7 @@ dependencies = [
 
 [[package]]
 name = "rspack-lightningcss-derive"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "convert_case",
  "proc-macro2",
@@ -1560,7 +1560,7 @@ dependencies = [
 
 [[package]]
 name = "rspack-lightningcss-napi"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "crossbeam-channel",
  "cssparser",
@@ -1577,7 +1577,7 @@ dependencies = [
 
 [[package]]
 name = "rspack-lightningcss-node"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "jemallocator",
  "napi",
@@ -1588,7 +1588,7 @@ dependencies = [
 
 [[package]]
 name = "rspack-lightningcss-selectors"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "bitflags 2.6.0",
  "cssparser",
@@ -1605,7 +1605,7 @@ dependencies = [
 
 [[package]]
 name = "rspack-lightningcss-static-self"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "indexmap 2.7.0",
  "rspack-lightningcss-static-self-derive",
@@ -1614,7 +1614,7 @@ dependencies = [
 
 [[package]]
 name = "rspack-lightningcss-static-self-derive"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "proc-macro2",
  "quote",
