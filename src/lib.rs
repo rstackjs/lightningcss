@@ -7344,6 +7344,24 @@ mod tests {
       ":nth-child(1 of li.important) {width: 20px}",
       ":nth-child(1 of li.important){width:20px}",
     );
+    // An `of` list where every selector is invalid is an error, rather than
+    // the invalid `:nth-child(2 of )`.
+    error_test(
+      "li:nth-child(2 of ::before) {width: 20px}",
+      ParserError::SelectorError(SelectorError::InvalidState),
+    );
+    error_test(
+      "li:nth-child(2 of ) {width: 20px}",
+      ParserError::SelectorError(SelectorError::EmptySelector),
+    );
+    assert_eq!(
+      error_recovery_test("li:nth-child(2 of ::before) {width: 20px}").len(),
+      1
+    );
+    minify_test(
+      "li:nth-child(2 of .a, ::before) {width: 20px}",
+      "li:nth-child(2 of .a){width:20px}",
+    );
     minify_test(
       ":nth-last-child(even of li.important) {width: 20px}",
       ":nth-last-child(2n of li.important){width:20px}",
@@ -7482,10 +7500,22 @@ mod tests {
     minify_test("a:has(:visited) {color:red}", "a:has(:visited){color:red}");
     error_test(
       "a:has(::before) {color:red}",
-      ParserError::SelectorError(SelectorError::InvalidState),
+      ParserError::SelectorError(SelectorError::PseudoElementInHas),
     );
     error_test(
       "video:not(:has(::backdrop)) {color:red}",
+      ParserError::SelectorError(SelectorError::PseudoElementInHas),
+    );
+    error_test(
+      "a:has(.x::part(y)) {color:red}",
+      ParserError::SelectorError(SelectorError::PseudoElementInHas),
+    );
+    error_test(
+      "a:has(::slotted(y)) {color:red}",
+      ParserError::SelectorError(SelectorError::PseudoElementInHas),
+    );
+    error_test(
+      "a:not(::before) {color:red}",
       ParserError::SelectorError(SelectorError::InvalidState),
     );
     error_test("foo:has() {color:red}", ParserError::EndOfInput);
@@ -7493,6 +7523,34 @@ mod tests {
       "foo:has(slot=\"selection\") {color:red}",
       ParserError::UnexpectedToken(Token::Delim('=')),
     );
+    // :has() is not valid within :has(), even through :is()/:where()/:not().
+    for source in [
+      ".a:has(.x:has(i)) {color:red}",
+      ".a:has(> .x, .y:has(i)) {color:red}",
+      ".a:has(:not(:has(i))) {color:red}",
+    ] {
+      error_test(source, ParserError::SelectorError(SelectorError::NestedHas));
+      assert_eq!(error_recovery_test(source).len(), 1);
+    }
+    // :is() and :where() are forgiving, so only the nested :has() is dropped.
+    minify_test(".a:has(:is(:has(c))) {color:red}", ".a:has(:is()){color:red}");
+    minify_test(
+      ".a:has(:where(.b, :has(c))) {color:red}",
+      ".a:has(:where(.b)){color:red}",
+    );
+    minify_test(".a:is(:has(.b:has(c)), .d) {color:red}", ".a.d{color:red}");
+    minify_test(".a:has(.b) .c:has(.d) {color:red}", ".a:has(.b) .c:has(.d){color:red}");
+    minify_test(":is(.a:has(.b)) :has(.c) {color:red}", ".a:has(.b) :has(.c){color:red}");
+    // :has() is not valid after a pseudo-element.
+    for source in [
+      ".a::before:has(:hover) {color:red}",
+      ".a::before:has(.x) {color:red}",
+      "x-a::part(foo):has(div) {color:red}",
+      "::slotted(x):has(a) {color:red}",
+    ] {
+      error_test(source, ParserError::SelectorError(SelectorError::InvalidState));
+      assert_eq!(error_recovery_test(source).len(), 1);
+    }
     for element in [
       "-webkit-scrollbar",
       "-webkit-scrollbar-button",
@@ -8826,6 +8884,10 @@ mod tests {
       ".foo { width: calc(100vw / 2 - 6px + 0px) }",
       ".foo{width:calc(50vw - 6px)}",
     );
+    minify_test(
+      ".foo { width: calc((2px + max(1em, 2vw)) - (2px + min(1px, 1vw))) }",
+      ".foo{width:calc(max(1em,2vw) - min(1px,1vw))}",
+    );
     minify_test(".foo { width: calc(1px + 1) }", ".foo{width:calc(1px + 1)}");
     minify_test(".foo { width: calc( (1em - calc( 10px + 1em)) / 2) }", ".foo{width:0}");
     minify_test(
@@ -9095,6 +9157,38 @@ mod tests {
       ".foo{width:calc(2*min(1px,1vmin) - min(1px,1vmin))}",
     );
     minify_test(
+      ".foo { right: calc(32px + ((min(100vw, 1724px) - 464px) / 12) + ((100vw - min(100vw - 112px, 1612px)) / 2)); }",
+      ".foo{right:calc(min(100vw,1724px)/12 - 6.66667px + 50vw + min(100vw - 112px,1612px)/-2)}",
+    );
+    minify_test(
+      ".foo { width: calc((1em + 2px) + (3px + 4em)); }",
+      ".foo{width:calc(5em + 5px)}",
+    );
+    minify_test(
+      ".foo { width: calc((1em + 2px) + (3% + 4em)); }",
+      ".foo{width:calc(5em + 2px + 3%)}",
+    );
+    minify_test(
+      ".foo { width: calc((1 + 2px) + (3 + 4px)); }",
+      ".foo{width:calc(4 + 6px)}",
+    );
+    minify_test(
+      ".foo { width: calc((1em - 2px) + (3px - 4em)); }",
+      ".foo{width:calc(1px - 3em)}",
+    );
+    minify_test(
+      ".foo { height: calc((100dvh - 10.5rem) + (4vh + 230px)); }",
+      ".foo{height:calc(100dvh - 10.5rem + 4vh + 230px)}",
+    );
+    minify_test(
+      ".foo { width: calc((1 + 2px) + (-1 + 3px)); }",
+      ".foo{width:calc(0 + 5px)}",
+    );
+    minify_test(
+      ".foo { width: calc((1px + 1%) - (2em + 3vw)); }",
+      ".foo{width:calc(1px + 1% - 2em - 3vw)}",
+    );
+    minify_test(
       ".foo { width: calc(100% - clamp(1.125rem, 1.25vw, 1.2375rem) - clamp(1.125rem, 1.25vw, 1.2375rem)); }",
       ".foo{width:calc(100% - clamp(1.125rem,1.25vw,1.2375rem) - clamp(1.125rem,1.25vw,1.2375rem))}",
     );
@@ -9136,6 +9230,51 @@ mod tests {
     minify_test(
       ".foo { width: max(calc(min(var(--x), 1px) * 2), 1px) }",
       ".foo{width:max(calc(min(var(--x), 1px) * 2), 1px)}",
+    );
+  }
+
+  #[test]
+  fn test_atan2_nested_parse_time() {
+    // atan2() tries its arguments as each type in turn, and each attempt used to parse
+    // nested atan2() calls again, so parsing time grew exponentially with the depth.
+    let nest = |inner: &str, wrap: &dyn Fn(&str) -> String| {
+      let mut value = inner.to_string();
+      for _ in 0..40 {
+        value = wrap(&value);
+      }
+      value
+    };
+    let first = |v: &str| format!("atan2({}, 1deg)", v);
+    let second = |v: &str| format!("atan2(1deg, {})", v);
+    let sin = |v: &str| format!("atan2(sin({}) * 1deg, 1deg)", v);
+    let calc = |v: &str| format!("atan2(calc({} * 2), 1deg)", v);
+
+    minify_test(
+      &format!(".foo {{ rotate: {} }}", nest("1deg", &first)),
+      ".foo{rotate:89.3588deg}",
+    );
+    minify_test(
+      &format!(".foo {{ rotate: {} }}", nest("1deg", &second)),
+      ".foo{rotate:3.71163deg}",
+    );
+    minify_test(
+      &format!(".foo {{ rotate: {} }}", nest("1", &sin)),
+      ".foo{rotate:8.93967deg}",
+    );
+
+    // With a var(), the value can't be simplified, so it is output unchanged.
+    for wrap in [&first as &dyn Fn(&str) -> String, &second, &sin, &calc] {
+      let value = nest("var(--x)", wrap);
+      minify_test(
+        &format!(".foo {{ rotate: {} }}", value),
+        &format!(".foo{{rotate:{}}}", value),
+      );
+    }
+
+    let value = nest("r", &|v: &str| format!("atan2(sin({}), g)", v));
+    minify_test(
+      &format!(".foo {{ color: rgb(from red calc(255 * sin({})) g b) }}", value),
+      &format!(".foo{{color:rgb(from red calc(255 * sin({})) g b)}}", value),
     );
   }
 
@@ -9197,6 +9336,46 @@ mod tests {
     minify_test(".foo { rotate: atan2(-1, 1)", ".foo{rotate:-45deg}");
     // incompatible units
     minify_test(".foo { rotate: atan2(1px, -1vw)", ".foo{rotate:atan2(1px, -1vw)}");
+    minify_test(
+      ".foo { rotate: atan2(calc(1px + 1em - 1em), 2px)",
+      ".foo{rotate:26.5651deg}",
+    );
+    // nested
+    minify_test(".foo { rotate: atan2(atan2(1px, 1px), 1deg)", ".foo{rotate:88.727deg}");
+    minify_test(".foo { rotate: atan2(1deg, atan2(1px, 1px))", ".foo{rotate:1.27303deg}");
+    minify_test(
+      ".foo { rotate: atan2(calc(atan2(1, 1) * 2), 1deg)",
+      ".foo{rotate:89.3634deg}",
+    );
+    minify_test(".foo { rotate: atan2(sin(atan2(1, 1)), 1)", ".foo{rotate:35.2644deg}");
+    minify_test(
+      ".foo { rotate: atan2(1px, atan2(1px, 1px))",
+      ".foo{rotate:atan2(1px, atan2(1px, 1px))}",
+    );
+    minify_test(
+      ".foo { rotate: atan2(atan2(var(--x), 1px), 1deg)",
+      ".foo{rotate:atan2(atan2(var(--x), 1px), 1deg)}",
+    );
+    minify_test(
+      ".foo { rotate: atan2(1deg, atan2(1px, var(--x)))",
+      ".foo{rotate:atan2(1deg, atan2(1px, var(--x)))}",
+    );
+    // relative color channels are only allowed as numbers
+    minify_test(".foo { color: hsl(from red atan2(s, l) s l)", ".foo{color:#f0ff00}");
+    // ... but can be multiplied by a dimension
+    minify_test(
+      ".foo { color: hsl(from red atan2(s * 1px, 1px) s l)",
+      ".foo{color:#82ff00}",
+    );
+    // a number can't be added to a length, even if the length cancels out
+    minify_test(
+      ".foo { rotate: atan2(1 + 1px - 1px, 1)",
+      ".foo{rotate:atan2(1 + 1px - 1px, 1)}",
+    );
+    minify_test(
+      ".foo { rotate: atan2(1px + 1deg, 1px)",
+      ".foo{rotate:atan2(1px + 1deg, 1px)}",
+    );
 
     minify_test(".foo { transform: rotate(acos(1)) }", ".foo{transform:rotate(0)}");
     minify_test(".foo { transform: rotate(atan(0)) }", ".foo{transform:rotate(0)}");
@@ -29167,7 +29346,7 @@ mod tests {
       },
       IndexMap::new(),
       Default::default(),
-      false
+      false,
     );
 
     css_modules_test(
@@ -29196,7 +29375,7 @@ mod tests {
       },
       IndexMap::new(),
       Default::default(),
-      false
+      false,
     );
 
     css_modules_test(
@@ -33075,6 +33254,17 @@ mod tests {
       }
     "#,
       ParserError::UnexpectedToken(crate::properties::custom::Token::Function("var".into())),
+    );
+
+    error_test(
+      r#"
+      @property --property-name {
+        syntax: '<percentage>';
+        inherits: false;
+        initial-value: calc((1% + 2) + (3% + 4));
+      }
+    "#,
+      ParserError::UnexpectedToken(crate::properties::custom::Token::Function("calc".into())),
     );
 
     error_test(
